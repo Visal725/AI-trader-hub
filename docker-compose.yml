@@ -1,0 +1,101 @@
+version: '3.8'
+
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    container_name: mt5-ai-trader-api
+    volumes:
+      - api_data:/app/data
+    ports:
+      - "8000:8000"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    networks:
+      - trading_network
+
+  dashboard:
+    build:
+      context: .
+      dockerfile: Dockerfile.dashboard
+    container_name: mt5-ai-trader-dashboard
+    environment:
+      API_BASE_URL: ${API_BASE_URL:-http://api:8000}
+    ports:
+      - "8501:8501"
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - trading_network
+
+  mt5_trader:
+    profiles: ["trader"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: mt5-ai-trader
+    
+    # Environment variables
+    environment:
+      - MT5_LOGIN=${MT5_LOGIN}
+      - MT5_PASSWORD=${MT5_PASSWORD}
+      - MT5_SERVER=${MT5_SERVER}
+      - MT5_TERMINAL_PATH=${MT5_TERMINAL_PATH}
+      - DEMO_MODE=${DEMO_MODE:-true}
+      - LOG_LEVEL=INFO
+      - TZ=UTC
+    
+    # Volume mounts
+    volumes:
+      # Persistent storage for models and logs
+      - ./models:/app/models
+      - ./logs:/app/logs
+      - ./backups:/app/backups
+      - ./.env.prod:/app/.env.prod:ro
+    
+    # Resource limits
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 1G
+        reservations:
+          cpus: '0.5'
+          memory: 512M
+    
+    # Restart policy
+    restart: unless-stopped
+    
+    # Logging
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "100m"
+        max-file: "10"
+        labels: "mt5trader=bot"
+    
+    # Network
+    networks:
+      - trading_network
+    
+    # Override entrypoint for debugging
+    # entrypoint: ["/bin/bash"]
+    # stdin_open: true
+    # tty: true
+
+networks:
+  trading_network:
+    driver: bridge
+
+volumes:
+  api_data:
+  models:
+  logs:
+  backups:
